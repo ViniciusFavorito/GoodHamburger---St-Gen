@@ -1,0 +1,181 @@
+@page "/orders"
+@rendermode InteractiveServer
+@inject ApiService Api
+
+<PageTitle>Pedidos</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2 class="mb-0">Pedidos</h2>
+    <button class="btn btn-success" @onclick="() => showForm = !showForm">
+        @(showForm ? "Cancelar" : "+ Novo Pedido")
+    </button>
+</div>
+
+@if (showForm)
+{
+    <div class="card mb-4 shadow-sm" style="max-width:480px">
+        <div class="card-body">
+            <h5 class="card-title mb-3">Novo Pedido</h5>
+
+            @if (menuItems is not null)
+            {
+                <p class="text-muted small">Selecione até 1 sanduíche, 1 batata e 1 refrigerante.</p>
+
+                @foreach (var group in menuItems.GroupBy(i => i.Type))
+                {
+                    <p class="fw-bold mb-1">@Traduzir(group.Key)</p>
+                    @foreach (var item in group)
+                    {
+                        <div class="form-check ms-2">
+                            <input class="form-check-input" type="checkbox"
+                                   id="item_@item.Id"
+                                   checked="@selectedIds.Contains(item.Id)"
+                                   @onchange="e => ToggleItem(item, (bool)e.Value!)" />
+                            <label class="form-check-label" for="item_@item.Id">
+                                @item.Name — R$ @item.Price.ToString("F2")
+                            </label>
+                        </div>
+                    }
+                }
+            }
+
+            @if (formError is not null)
+            {
+                <div class="alert alert-danger mt-2 py-1 small">@formError</div>
+            }
+
+            <button class="btn btn-primary mt-3" @onclick="CriarPedido" disabled="@(selectedIds.Count == 0)">
+                Confirmar Pedido
+            </button>
+        </div>
+    </div>
+}
+
+@if (loading)
+{
+    <p><em>Carregando...</em></p>
+}
+else if (orders is null || orders.Count == 0)
+{
+    <p class="text-muted">Nenhum pedido encontrado.</p>
+}
+else
+{
+    <table class="table table-hover">
+        <thead class="table-dark">
+            <tr>
+                <th>Itens</th>
+                <th>Subtotal</th>
+                <th>Desconto</th>
+                <th>Total</th>
+                <th>Criado em</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var order in orders)
+            {
+                <tr>
+                    <td>@string.Join(", ", order.Items.Select(i => i.Name))</td>
+                    <td>R$ @order.Subtotal.ToString("F2")</td>
+                    <td>
+                        @if (order.DiscountPercent > 0)
+                        {
+                            <span class="badge bg-success">@order.DiscountPercent%</span>
+                            <span class="ms-1 text-success">- R$ @order.DiscountAmount.ToString("F2")</span>
+                        }
+                        else
+                        {
+                            <span class="text-muted">—</span>
+                        }
+                    </td>
+                    <td><strong>R$ @order.Total.ToString("F2")</strong></td>
+                    <td class="text-muted small">@order.CreatedAt.ToLocalTime().ToString("dd/MM HH:mm")</td>
+                    <td>
+                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeletarPedido(order.Id)">
+                            Excluir
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<OrderDto>?   orders;
+    private List<MenuItemDto>? menuItems;
+    private HashSet<int>      selectedIds = [];
+    private bool              loading     = true;
+    private bool              showForm    = false;
+    private string?           formError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CarregarDados();
+    }
+
+    private async Task CarregarDados()
+    {
+        loading   = true;
+        orders    = await Api.GetOrdersAsync();
+        menuItems = await Api.GetMenuAsync();
+        loading   = false;
+    }
+
+    private void ToggleItem(MenuItemDto item, bool isChecked)
+    {
+        formError = null;
+        if (isChecked)
+        {
+            var jaTemMesmoTipo = menuItems!
+                .Where(m => selectedIds.Contains(m.Id) && m.Type == item.Type)
+                .Any();
+
+            if (jaTemMesmoTipo)
+            {
+                formError = $"Já há um(a) {Traduzir(item.Type).ToLower()} selecionado(a).";
+                return;
+            }
+            selectedIds.Add(item.Id);
+        }
+        else
+        {
+            selectedIds.Remove(item.Id);
+        }
+    }
+
+    private async Task CriarPedido()
+    {
+        formError = null;
+        var response = await Api.CreateOrderAsync(new CreateOrderRequest { ItemIds = [.. selectedIds] });
+
+        if (response.IsSuccessStatusCode)
+        {
+            showForm    = false;
+            selectedIds = [];
+            await CarregarDados();
+        }
+        else
+        {
+            var body = await response.Content.ReadFromJsonAsync<ErrorResponse>();
+            formError = body?.Message ?? "Erro ao criar pedido.";
+        }
+    }
+
+    private async Task DeletarPedido(Guid id)
+    {
+        await Api.DeleteOrderAsync(id);
+        await CarregarDados();
+    }
+
+    private static string Traduzir(string type) => type switch
+    {
+        "Sandwich" => "Sanduíche",
+        "Fries"    => "Batata frita",
+        "Soda"     => "Refrigerante",
+        _          => type
+    };
+
+    private record ErrorResponse(string Message);
+}

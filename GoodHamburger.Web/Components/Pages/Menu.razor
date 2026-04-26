@@ -1,0 +1,61 @@
+@page "/menu"
+@rendermode InteractiveServer
+@inject ApiService Api
+
+<PageTitle>Cardápio</PageTitle>
+
+<h2 class="mb-4">Cardápio</h2>
+
+@if (loading)
+{
+    <p><em>Carregando...</em></p>
+}
+else if (items is null)
+{
+    <div class="alert alert-danger">Não foi possível carregar o cardápio. Verifique se a API está rodando.</div>
+}
+else
+{
+    foreach (var group in items.GroupBy(i => i.Type))
+    {
+        <h5 class="mt-3 text-secondary">@Traduzir(group.Key)</h5>
+        <table class="table table-bordered table-hover w-50">
+            <thead class="table-dark">
+                <tr>
+                    <th>#</th>
+                    <th>Item</th>
+                    <th>Preço</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in group)
+                {
+                    <tr>
+                        <td>@item.Id</td>
+                        <td>@item.Name</td>
+                        <td>R$ @item.Price.ToString("F2")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    private List<MenuItemDto>? items;
+    private bool loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        items = await Api.GetMenuAsync();
+        loading = false;
+    }
+
+    private static string Traduzir(string type) => type switch
+    {
+        "Sandwich" => "Sanduíches",
+        "Fries"    => "Acompanhamentos",
+        "Soda"     => "Bebidas",
+        _          => type
+    };
+}
